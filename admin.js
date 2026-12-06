@@ -2,7 +2,7 @@
 (() => {
   const $=id=>document.getElementById(id);
   const config=window.HIPERCELL_CONFIG;
-  const state={busy:false,needsRefresh:false,products:[],categories:[],business:null,baseline:null,categoryBaseline:null,photos:[],previews:[],dirty:false,user:null};
+  const state={selectedPrices:new Set(),busy:false,needsRefresh:false,products:[],categories:[],business:null,baseline:null,categoryBaseline:null,photos:[],previews:[],dirty:false,user:null};
   let client,api;
   function message(text,error=false) { $('admin-status').textContent=text; $('admin-status').classList.toggle('error',error); }
   function busy(value) {
@@ -12,6 +12,7 @@
       $('photo-upload').disabled=state.photos.length>=3;
       for(const button of document.querySelectorAll('#admin-pane button[type=submit]'))button.disabled=state.needsRefresh;
       $('new-product').disabled=state.needsRefresh;$('new-category').disabled=state.needsRefresh;
+      syncPriceSelection();
     }
   }
   async function run(action) {
@@ -26,6 +27,7 @@
     state.user=null;state.needsRefresh=false;state.products=[];state.categories=[];state.business=null;state.baseline=null;state.categoryBaseline=null;state.dirty=false;
     state.previews.forEach(URL.revokeObjectURL);state.previews=[];state.photos=[];
     $('trash-list').replaceChildren();$('product-list').replaceChildren();$('category-list').replaceChildren();$('admin-photos').replaceChildren();
+    state.selectedPrices.clear();$('unit-price-form').reset();syncPriceSelection();
     $('product-form').reset();$('category-form').reset();$('business-form').reset();
     $('admin-pane').hidden=true;$('login-pane').hidden=false;$('password').value='';
     window.dispatchEvent(new Event('hipercell:logout'));
@@ -34,6 +36,7 @@
   function currency() { let value=state.business?.monedas;if(typeof value==='string')value=JSON.parse(value);return value?.base || 'CUP'; }
   function renderLists() {
     const inventory=state.products.filter(p=>!p.hipercell_eliminado_en);
+    for(const id of state.selectedPrices)if(!inventory.some(p=>String(p.id)===id))state.selectedPrices.delete(id);
     $('summary-products').textContent=String(inventory.length);
     $('summary-active').textContent=String(inventory.filter(p=>p.activo&&(p.categoria_id==null||state.categories.some(c=>String(c.id)===String(p.categoria_id)&&c.activo))).length);
     $('summary-categories').textContent=String(state.categories.length);
@@ -41,6 +44,16 @@
     const format=new Intl.NumberFormat('es',{style:'currency',currency:currency()});
     for(const product of inventory) {
       const row=document.createElement('tr');
+      const selection=document.createElement('td');selection.className='price-selection-cell';
+      const check=document.createElement('input');check.type='checkbox';check.dataset.priceProduct=String(product.id);
+      check.checked=state.selectedPrices.has(String(product.id));check.disabled=state.busy||state.needsRefresh;
+      check.setAttribute('aria-label',`Seleccionar ${product.nombre} para aplicar precio`);
+      check.addEventListener('change',()=>{
+        if(state.busy||state.needsRefresh)return;
+        if(check.checked)state.selectedPrices.add(String(product.id));else state.selectedPrices.delete(String(product.id));
+        syncPriceSelection();
+      });
+      selection.append(check);row.append(selection);
       for(const text of [product.nombre,format.format(product.precio),product.stock==null?'Sin lÃ­mite':String(product.stock),!product.activo?'Oculto':product.estado==='agotado'||product.stock===0?'Agotado':'Visible']){
         const cell=document.createElement('td');cell.textContent=text;row.append(cell);
       }
@@ -70,8 +83,69 @@
       }));categoryList.append(row);
     }
     if(!state.categories.length)categoryList.textContent='Crea categorÃ­as para organizar tus productos.';
-    $('price-currency').textContent=currency();
+    $('price-currency').textContent=currency();$('unit-price-currency').textContent=currency();
+    syncPriceSelection();
   }
+  function syncPriceSelection() {
+    const inventory=state.products.filter(p=>!p.hipercell_eliminado_en);
+    const count=state.selectedPrices.size;
+    const locked=state.busy||state.needsRefresh||!state.user;
+    $('price-selection-count').textContent=`${count} ${count===1?'producto seleccionado':'productos seleccionados'}`;
+    $('select-all-prices').checked=inventory.length>0&&count===inventory.length;
+    $('select-all-prices').indeterminate=count>0&&count<inventory.length;
+    $('select-all-prices').disabled=locked||!inventory.length;
+    $('apply-unit-price').disabled=locked||!count;
+    $('clear-price-selection').disabled=locked||!count;
+    $('unit-price').disabled=locked;
+    for(const check of document.querySelectorAll('[data-price-product]')){
+      check.checked=state.selectedPrices.has(check.dataset.priceProduct);check.disabled=locked;
+    }
+  }
+  $('select-all-prices').addEventListener('change',event=>{
+    if(state.busy||state.needsRefresh)return;
+    state.selectedPrices.clear();
+    if(event.target.checked)for(const p of state.products)if(!p.hipercell_eliminado_en)state.selectedPrices.add(String(p.id));
+    syncPriceSelection();
+  });
+  $('clear-price-selection').addEventListener('click',()=>{if(state.busy)return;state.selectedPrices.clear();syncPriceSelection();});
+  $('unit-price-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    if(state.busy||state.needsRefresh)return;
+    let price;
+    try{price=api.unitPrice($('unit-price').value);}catch(error){message(error.message,true);return;}
+    const selected=state.products.filter(p=>!p.hipercell_eliminado_en&&state.selectedPrices.has(String(p.id))).map(p=>structuredClone(p));
+    if(!selected.length){message('Selecciona al menos un producto.',true);return;}
+    if(!discardChanges())return;
+    const formatted=new Intl.NumberFormat('es',{style:'currency',currency:currency()}).format(price);
+    if(!window.confirm(`¿Aplicar ${formatted} (${currency()}) por unidad a ${selected.length} productos seleccionados? Sustituirá sus precios actuales. Podrás editarlos individualmente después.`))return;
+    run(async()=>{
+      const user=state.user;
+      state.dirty=false;state.baseline=null;$('product-form').hidden=true;
+      state.previews.forEach(URL.revokeObjectURL);state.previews=[];state.photos=[];
+      message(`Aplicando precio a ${selected.length} productos…`);
+      try{
+        const result=await api.setUnitPrice(selected,price);
+        if(!state.user||state.user!==user)return;
+        for(const row of result.updated){
+          const index=state.products.findIndex(p=>String(p.id)===String(row.id));
+          if(index>=0)state.products[index]=row;
+          state.selectedPrices.delete(String(row.id));
+        }
+        if(result.failed.length){
+          state.needsRefresh=true;renderLists();
+          const names=result.failed.map(item=>selected.find(p=>String(p.id)===String(item.id))?.nombre||String(item.id));
+          message(`${result.updated.length} precios actualizados; ${result.failed.length} sin confirmar: ${names.join(', ')}. Actualiza los datos antes de repetir. Los cambios confirmados ya se guardaron.`,true);
+        }else{
+          state.selectedPrices.clear();renderLists();
+          message(`Precio unitario de ${formatted} (${currency()}) aplicado a ${result.updated.length} productos. Puedes seguir editando cada precio por separado.`);
+        }
+      }catch(error){
+        if(!state.user||state.user!==user)return;
+        state.needsRefresh=true;
+        throw new Error('Actualiza los datos para comprobar los precios antes de repetir. '+error.message);
+      }
+    });
+  });
   function changeTrash(product,trashed){
     if(state.busy)return;
     if(state.needsRefresh){message('Actualiza los datos antes de continuar.',true);return;}
@@ -167,7 +241,7 @@
   });
   $('new-product').addEventListener('click',()=>editProduct());
   $('cancel-product').addEventListener('click',()=>{if(!discardChanges())return;state.dirty=false;$('product-form').hidden=true;state.previews.forEach(URL.revokeObjectURL);state.previews=[];});
-  $('reload').addEventListener('click',()=>{if(!discardChanges())return;run(async()=>{state.dirty=false;$('product-form').hidden=true;await loadData();state.needsRefresh=false;state.categoryBaseline=null;$('category-form').reset();$('category-heading').textContent='Nueva categorÃ­a';message('Lista actualizada.');});});
+  $('reload').addEventListener('click',()=>{if(!discardChanges())return;run(async()=>{state.dirty=false;$('product-form').hidden=true;await loadData();state.needsRefresh=false;state.selectedPrices.clear();syncPriceSelection();state.categoryBaseline=null;$('category-form').reset();$('category-heading').textContent='Nueva categorÃ­a';message('Lista actualizada.');});});
   $('new-category').addEventListener('click',()=>{state.categoryBaseline=null;$('category-form').reset();$('category-heading').textContent='Nueva categorÃ­a';$('category-name').focus();});
   $('category-form').addEventListener('submit',event=>{event.preventDefault();run(async()=>{
     if(state.needsRefresh)throw new Error('Actualiza la lista antes de guardar de nuevo.');

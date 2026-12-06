@@ -25,3 +25,16 @@ El registro público valida tipos, cantidades y que los productos estén visible
 Actualizar panel y catálogo con Ctrl+F5. Guardar horario, redes y una segunda moneda con tasa. Comprobar horarios y enlaces, cambiar moneda y revisar un pedido. Generar el QR y comprobarlo con un teléfono. Aplicar SQL 07, abrir el catálogo, ver un producto e iniciar un pedido; luego consultar Estadísticas. Las pruebas automatizadas del SQL se realizan en PostgreSQL aislado y no aplican cambios al proyecto real.
 
 Esta versión incluye el diseño futurista del catálogo y el rediseño del panel. Todavía no se ha desplegado en Hostinger.
+
+
+## Precio unitario para productos seleccionados
+
+En Productos, marcar las casillas de los artículos que deben tener el mismo precio (o usar la casilla de la cabecera para seleccionar todos los que no estén en la papelera). Escribir el importe en «Aplicar precio unitario» y confirmar. Se muestra la moneda base; se aceptan coma o punto decimal, hasta dos decimales y precio cero. Las casillas incluyen productos ocultos y agotados si se seleccionan expresamente o se seleccionan todos.
+
+La acción sustituye el campo `precio` de los productos seleccionados. Cada artículo sigue teniendo su propio precio: puede editarse individualmente después, y los nuevos productos se crean con el importe indicado en su formulario. No es una regla global persistente ni conserva un precio anterior para restaurar automáticamente. Fotos, stock, categorías, disponibilidad y demás campos permanecen intactos.
+
+Cada actualización exige sesión administrativa, negocio de Hipercell, ID seleccionado, precio de referencia sin cambios y producto fuera de la papelera. Si otro administrador cambió el precio o movió el artículo a la papelera desde la carga de la lista, ese artículo queda sin confirmar en el lote. Las escrituras son por producto: puede haber resultados parciales. El panel indica cuántos cambios confirmó y los productos sin confirmar; bloquea nuevas escrituras hasta «Actualizar datos». Los cambios confirmados ya quedaron guardados y no se revierten automáticamente. No se repiten solicitudes de forma automática.
+
+No necesita migraciones ni tablas nuevas. Utiliza los permisos RLS existentes sobre `catalogo_productos`. Los cambios de código no modifican precios hasta que el administrador utiliza la opción y confirma. Para habilitarla en Hostinger, desplegar la versión actualizada del panel y `admin-api.js`, `admin.js`, `admin-design.css`.
+
+Validación: suite de 29 pruebas (incluidas las suites SQL aisladas), cuatro casos de precio por lote: alcance de selección y edición individual, validación previa, concurrencia/papelera y error de red parcial. Recorrido de panel en DOM con backend simulado: selección, cancelar, coma decimal, aplicación, edición individual, seleccionar todos sin papelera, resultados parciales, bloqueo, actualización y cierre de sesión. El navegador automatizado de este entorno no arranca; revisión visual pendiente. No se usaron datos reales para estas pruebas.

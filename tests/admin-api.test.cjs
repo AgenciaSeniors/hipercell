@@ -23,6 +23,7 @@ function fixture() {
   order(){return this;}range(first,last){this.first=first;this.last=last;return this;}
   insert(values){this.operation='insert';this.values=values;return this;}update(values){this.operation='update';this.values=values;return this;}
   result(single=false){
+   if(this.operation==='update'&&state.beforeUpdate)state.beforeUpdate(this);
    let rows=state.tables[this.table].filter(row=>this.filters.every(({field,value})=>{
     if(Array.isArray(row[field]))return JSON.stringify(row[field])===value;
     return value==null ? row[field]==null : String(row[field])===String(value);
@@ -114,4 +115,58 @@ test('trash requires authentication and rejects foreign or changed products',asy
  await assert.rejects(api.setTrashed({...original,negocio_id:'other'},true),/ajeno/);
  state.tables.catalogo_productos[0].stock=0;
  await assert.rejects(api.setTrashed(original,true),/otra sesión/);assert.equal(state.tables.catalogo_productos[0].activo,true);
+});
+
+test('unit price changes only selected owned rows; per-product editing remains available',async()=>{
+ const {api,state,calls}=fixture();await api.authorize();
+ const first=state.tables.catalogo_productos[0];
+ const second={...structuredClone(first),id:11,precio:40};
+ const untouched={...structuredClone(first),id:12,precio:70};
+ const foreign={...structuredClone(first),id:13,negocio_id:'other',precio:90};
+ state.tables.catalogo_productos.push(second,untouched,foreign);
+ const original=structuredClone(first);
+ // Other fields changed since listing must survive a price-only edit.
+ first.stock=7;first.nombre='Renamed elsewhere';
+ const result=await api.setUnitPrice([original,structuredClone(second)],'1500,50');
+ assert.equal(result.updated.length,2);assert.equal(result.failed.length,0);
+ assert.equal(first.precio,1500.5);assert.equal(second.precio,1500.5);
+ assert.equal(first.stock,7);assert.equal(first.nombre,'Renamed elsewhere');
+ assert.equal(untouched.precio,70);assert.equal(foreign.precio,90);
+ const writes=calls.filter(q=>q.operation==='update');
+ for(const q of writes){assert.deepEqual(Object.keys(q.values),['precio']);assert.ok(q.filters.some(f=>f.field==='negocio_id'&&f.value===biz));}
+ const baseline=structuredClone(first);
+ await api.saveProduct({...input,precio:99,stock:7},baseline);
+ assert.equal(first.precio,99);assert.equal(second.precio,1500.5);
+});
+test('unit price validates the entire selection and amount before any write',async()=>{
+ const {api,state,calls}=fixture();const original=structuredClone(state.tables.catalogo_productos[0]);
+ await assert.rejects(api.setUnitPrice([original],20),/Inicia sesión/);await api.authorize();
+ for(const amount of ['',null,false,'  ',-1,'abc',Infinity,'1.234','2e3','1,2.3',{},'9007199254740991']){
+   await assert.rejects(api.setUnitPrice([original],amount));
+ }
+ for(const selection of [[],[original,{...original,id:11,negocio_id:'other'}],[original,{...original,id:11,hipercell_eliminado_en:'2026-01-01'}],[original,original]]){
+   await assert.rejects(api.setUnitPrice(selection,30));
+ }
+ assert.equal(calls.filter(q=>q.operation==='update').length,0);
+ const result=await api.setUnitPrice([original],0);assert.equal(result.updated[0].precio,0);
+});
+test('unit price reports partial results for concurrent price changes and trashed rows',async()=>{
+ const {api,state}=fixture();await api.authorize();
+ const first=state.tables.catalogo_productos[0];const second={...structuredClone(first),id:11};const third={...structuredClone(first),id:12};
+ state.tables.catalogo_productos.push(second,third);
+ const baselines=[first,second,third].map(row=>structuredClone(row));
+ second.precio=22;third.hipercell_eliminado_en='2026-12-01';third.activo=false;
+ const result=await api.setUnitPrice(baselines,55);
+ assert.equal(result.updated.length,1);assert.equal(result.failed.length,2);
+ assert.equal(first.precio,55);assert.equal(second.precio,22);assert.equal(third.precio,20);assert.equal(third.activo,false);
+});
+test('unit price reports ambiguous network failures without claiming rollback or retrying',async()=>{
+ const {api,state,calls}=fixture();await api.authorize();
+ const first=state.tables.catalogo_productos[0];const second={...structuredClone(first),id:11};state.tables.catalogo_productos.push(second);
+ const baselines=[first,second].map(row=>structuredClone(row));
+ state.beforeUpdate=query=>{if(query.filters.some(f=>f.field==='id'&&f.value===11))throw new Error('Network failed');};
+ const result=await api.setUnitPrice(baselines,45);
+ assert.equal(result.updated.length,1);assert.equal(result.failed.length,1);assert.equal(result.failed[0].id,11);
+ assert.equal(first.precio,45);assert.equal(calls.filter(q=>q.operation==='update').length,2);
+ api.clear();await assert.rejects(api.setUnitPrice(baselines,25),/Inicia sesión/);
 });
