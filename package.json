@@ -2,7 +2,14 @@
   "name": "hipercell",
   "private": true,
   "version": "0.1.0",
-  "scripts": {"test": "node --test"},
-  "engines": {"node": ">=22"},
-  "devDependencies": {"@electric-sql/pglite": "0.5.8"}
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.8",
+    "happy-dom": "16.8.1"
+  }
 }

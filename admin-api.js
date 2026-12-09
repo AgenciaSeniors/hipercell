@@ -1,6 +1,7 @@
 'use strict';
 window.createHipercellAdminAPI = (client, config) => {
   let authorized = false;
+  let baseCurrency=null;
   const businessId = config.businessId;
   const bucket = 'hipercell_imagenes';
   const columns = 'id,negocio_id,categoria_id,nombre,descripcion,precio,stock,estado,destacado,activo,imagen_url,imagenes_url,hipercell_eliminado_en';
@@ -33,25 +34,29 @@ window.createHipercellAdminAPI = (client, config) => {
   async function all(table, select) {
     guard(); const rows=[];
     for (let offset=0;;offset+=500) {
-      const result=await client.from(table).select(select).eq('negocio_id',businessId).order('id').range(offset,offset+499);
+      const result=await client.from(table).select(select).eq('negocio_id',businessId).order(table==='hipercell_fichas'?'producto_id':'id').range(offset,offset+499);
       fail(result.error);
       if (!Array.isArray(result.data) || result.data.some(row=>row.negocio_id!==businessId)) throw new Error('Respuesta del negocio inválida.');
       rows.push(...result.data); if (result.data.length<500) return rows;
     }
   }
-  async function listProducts() { try { return await all('catalogo_productos',columns); } catch(error) { if(error.message.includes('hipercell_eliminado_en'))throw new Error('Ejecuta el SQL 08 de la papelera en Supabase y vuelve a iniciar sesión.');throw error; } }
+  async function listProducts() {
+    const [products,fichas]=await Promise.all([all('catalogo_productos',columns),all('hipercell_fichas','producto_id,negocio_id,referencia,variante,modelos,revision')]);
+    const byId=new Map(fichas.map(f=>[String(f.producto_id),f]));
+    return products.map(p=>{const f=byId.get(String(p.id));return {...p,compat_revision:f?.revision||0,compatibilidad:f?{referencia:f.referencia,variante:f.variante,modelos:f.modelos}:null};});
+  }
   const listCategories = () => all('catalogo_categorias','id,negocio_id,nombre,orden,activo');
   async function getBusiness() {
     guard(); const result=await client.from('catalogo_negocios').select('id,nombre,whatsapp,monedas,direccion,instagram,facebook,horario,horario_semanal')
       .eq('id',businessId).single(); fail(result.error);
-    if (result.data?.id!==businessId) throw new Error('No se encontró Hipercell.'); return result.data;
+    if (result.data?.id!==businessId) throw new Error('No se encontró Hipercell.'); let currencies=result.data.monedas;if(typeof currencies==='string')currencies=JSON.parse(currencies);baseCurrency=currencies.base;return result.data;
   }
   async function productValues(input) {
     guard(); const name=String(input.nombre || '').trim();
     const price=input.precio==null || input.precio==='' ? NaN : Number(input.precio);
     const stock=input.stock==null || input.stock==='' ? null : Number(input.stock);
-    if (!name || !Number.isFinite(price) || price<0) throw new Error('Completa el nombre y un precio válido.');
-    if (stock!=null && (!Number.isSafeInteger(stock) || stock<0)) throw new Error('Stock inválido.');
+    if (!name || !Number.isFinite(price) || price<0||price>9999999999.99) throw new Error('Completa el nombre y un precio válido.');
+    if (stock!=null && (!Number.isSafeInteger(stock) || stock<0||stock>2147483647)) throw new Error('Stock inválido.');
     if (!['disponible','agotado'].includes(input.estado)) throw new Error('Disponibilidad inválida.');
     const category=input.categoria_id==null || input.categoria_id==='' ? null : String(input.categoria_id);
     if (category!=null) {
@@ -66,6 +71,12 @@ window.createHipercellAdminAPI = (client, config) => {
   async function saveProduct(input, baseline=null) {
     if(baseline?.hipercell_eliminado_en)throw new Error('Restaura el producto desde la papelera antes de editarlo.');
     const values=await productValues(input);
+    if(input.compatibilidad!==undefined){
+      if(baseline && (!safeId(baseline.id)||baseline.negocio_id!==businessId))throw new Error('Producto ajeno o inválido.');
+      const f=window.HipercellCompatibilityData.ficha(input.compatibilidad);
+      const result=await client.rpc('hipercell_guardar_pantalla',{p_valores:values,p_original:window.HipercellCompatibilityData.original(baseline),p_ficha:f,p_revision:baseline?.compat_revision||0,p_moneda:input.moneda_base||baseCurrency});
+      fail(result.error);if(!result.data||result.data.negocio_id!==businessId)throw new Error('No se pudo confirmar el producto. Actualiza los datos.');return result.data;
+    }
     let query;
     if (!baseline) query=client.from('catalogo_productos').insert(values);
     else {
@@ -80,6 +91,43 @@ window.createHipercellAdminAPI = (client, config) => {
     const result=await query.select(columns).maybeSingle(); fail(result.error);
     if (!result.data || result.data.negocio_id!==businessId) throw new Error('El producto cambió en otra sesión. Vuelve a cargarlo antes de guardar.');
     return result.data;
+  }
+  function unitPrice(value) {
+    if (!['string','number'].includes(typeof value)) throw new Error('Introduce un precio válido, con hasta dos decimales.');
+    const text=String(value).trim();
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(text)) throw new Error('Introduce un precio válido, con hasta dos decimales.');
+    const price=Number(text.replace(',','.'));
+    if (!Number.isFinite(price) || !Number.isSafeInteger(Math.round(price*100))||price>9999999999.99) throw new Error('El precio es demasiado grande.');
+    return price;
+  }
+  async function setUnitPrice(baselines, value) {
+    guard(); const price=unitPrice(value);
+    if (!Array.isArray(baselines) || !baselines.length) throw new Error('Selecciona al menos un producto.');
+    const seen=new Set();
+    // Validar el lote completo antes de escribir; la papelera queda excluida.
+    for (const row of baselines) {
+      if (!row || !safeId(row.id) || row.negocio_id!==businessId || row.hipercell_eliminado_en || seen.has(String(row.id)))
+        throw new Error('La selección contiene productos ajenos, repetidos o en la papelera. Actualiza la lista.');
+      if (row.precio==null || row.precio==='' || !Number.isFinite(Number(row.precio)) || Number(row.precio)<0)
+        throw new Error('Un producto no tiene un precio de referencia válido. Actualiza la lista.');
+      seen.add(String(row.id));
+    }
+    const updated=[],failed=[];
+    for (const row of baselines) {
+      try {
+        guard();
+        // Cambiar solo el precio, sin sobrescribir stock, fotos u otros cambios.
+        const result=await client.from('catalogo_productos').update({precio:price})
+          .eq('id',row.id).eq('negocio_id',businessId).eq('precio',row.precio)
+          .is('hipercell_eliminado_en',null).select(columns).maybeSingle();
+        fail(result.error);
+        if (!result.data || result.data.negocio_id!==businessId || String(result.data.id)!==String(row.id) || Number(result.data.precio)!==price)
+          throw new Error('El precio o el estado cambió en otra sesión, o no se pudo confirmar el cambio.');
+        updated.push(result.data);
+      } catch (error) { failed.push({id:row.id,message:error.message || 'No se pudo confirmar el cambio.'}); }
+    }
+    // Las peticiones son individuales: un fallo no revierte las ya confirmadas.
+    return {updated,failed};
   }
   async function setTrashed(baseline, trashed) {
     guard();
@@ -133,10 +181,16 @@ window.createHipercellAdminAPI = (client, config) => {
     if (url.protocol!=='https:' || url.origin!==new URL(config.supabaseUrl).origin) throw new Error('URL de foto inesperada.');
     return url.href;
   }
+  async function importProducts(requestId,rows,currency){
+    guard();if(!Array.isArray(rows)||!rows.length||rows.length>500)throw new Error('Lote inválido.');
+    const result=await client.rpc('hipercell_importar_pantallas',{p_solicitud:requestId,p_filas:rows,p_moneda:currency});fail(result.error);
+    if(!Array.isArray(result.data)||result.data.length!==rows.length||result.data.some(p=>p.negocio_id!==businessId))throw new Error('Resultado del lote sin confirmar; actualiza los datos.');
+    return result.data;
+  }
   async function statistics(days) {
     guard(); const result=await client.rpc('hipercell_estadisticas',{p_dias:Number(days)});
     if(result.error)throw new Error('No se pudieron leer las estadísticas. Comprueba que se haya ejecutado el SQL 07.');
     return result.data;
   }
-  return Object.freeze({authorize,clear,listProducts,listCategories,getBusiness,saveProduct,saveCategory,saveBusiness,statistics,uploadPhoto,checkedPhotos,setTrashed});
+  return Object.freeze({authorize,clear,listProducts,listCategories,getBusiness,saveProduct,saveCategory,saveBusiness,statistics,uploadPhoto,checkedPhotos,setTrashed,unitPrice,setUnitPrice,importProducts});
 };

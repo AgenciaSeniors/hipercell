@@ -57,7 +57,7 @@ function renderCategories() {
 function normalize(value) { return value.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 function renderProducts() {
   const query = normalize($('search').value.trim());
-  const products = PRODUCTS.filter(p => (selectedCategory === 'Todos' || p.category === selectedCategory) && (!$('available').checked || p.available) && normalize(`${p.name} ${p.category} ${p.short}`).includes(query));
+  const products = PRODUCTS.filter(p => (selectedCategory === 'Todos' || p.category === selectedCategory) && (!$('available').checked || p.available) && normalize(`${p.name} ${p.category} ${p.short} ${p.reference||''} ${p.variant||''} ${(p.compatibleModels||[]).join(' ')}`).includes(query));
   const sorting = { low: (a,b) => a.price-b.price, high: (a,b) => b.price-a.price, name: (a,b) => a.name.localeCompare(b.name, 'es'), featured: (a,b) => Number(b.featured)-Number(a.featured) };
   products.sort(sorting[$('sort').value] || sorting.featured);
   $('result-count').textContent = `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`;
@@ -85,7 +85,7 @@ function contactProduct(id) {
   if (!canContact()) return;
   const p = PRODUCTS.find(item => item.id === id);
   if (!p) return;
-  openWhatsApp(`Hola, Hipercell. Quisiera consultar por ${p.name} (${money(p.price)} ${displayCurrency()}).\n${productURL(p.id)}`,[{id:Number(p.id),cantidad:1}]);
+  openWhatsApp(`Hola, Hipercell. Quisiera consultar por ${p.name}${p.reference?' ['+p.reference+(p.variant?' · '+p.variant:'')+']':''} (${money(p.price)} ${displayCurrency()}).\n${productURL(p.id)}`,[{id:Number(p.id),cantidad:1}]);
 }
 async function openWhatsApp(message,items) {
   // Abrir durante el clic evita el bloqueo de ventanas tras la lectura asíncrona.
@@ -111,7 +111,7 @@ function showDetail(id) {
   if (!SETTINGS.demo) window.HipercellExtras.view(p.id);
   activeDetailId = id;
   activePhotoIndex = 0;
-  $('detail-content').innerHTML = `<div class="detail-layout"><div class="detail-gallery">${galleryHTML(p)}</div><div class="detail-copy"><span class="category-label">${escapeHTML(p.category)}${SETTINGS.demo ? ' · EJEMPLO' : ''}</span><h2 id="detail-title">${escapeHTML(p.name)}</h2><p>${escapeHTML(p.description)}</p><span class="price">${money(p.price)} <small>${escapeHTML(displayCurrency())}</small></span><button class="button primary" data-add="${p.id}" ${p.available ? '' : 'disabled'}>${p.available ? 'Añadir a mi pedido ＋' : 'Producto agotado'}</button><button class="button secondary" data-contact="${p.id}" ${canContact() ? '' : 'disabled'}>Consultar por WhatsApp ↗</button><p class="demo-note">${SETTINGS.demo ? 'Producto y precio de muestra. WhatsApp pendiente de configurar.' : canContact() ? 'Confirma disponibilidad, pago y entrega con la tienda.' : 'El envío de consultas estará disponible próximamente.'}</p></div></div>`;
+  $('detail-content').innerHTML = `<div class="detail-layout"><div class="detail-gallery">${galleryHTML(p)}</div><div class="detail-copy"><span class="category-label">${escapeHTML(p.category)}${SETTINGS.demo ? ' · EJEMPLO' : ''}</span><h2 id="detail-title">${escapeHTML(p.name)}</h2><p>${escapeHTML(p.description)}</p>${p.reference?`<p class="compatibility-detail"><strong>Referencia:</strong> ${escapeHTML(p.reference)} ${escapeHTML(p.variant||'')}<br><strong>Compatibilidad:</strong> ${(p.compatibleModels||[]).length?p.compatibleModels.map(escapeHTML).join(' · '):'En revisión'}</p>`:''}<span class="price">${money(p.price)} <small>${escapeHTML(displayCurrency())}</small></span><button class="button primary" data-add="${p.id}" ${p.available ? '' : 'disabled'}>${p.available ? 'Añadir a mi pedido ＋' : 'Producto agotado'}</button><button class="button secondary" data-contact="${p.id}" ${canContact() ? '' : 'disabled'}>Consultar por WhatsApp ↗</button><p class="demo-note">${SETTINGS.demo ? 'Producto y precio de muestra. WhatsApp pendiente de configurar.' : canContact() ? 'Confirma disponibilidad, pago y entrega con la tienda.' : 'El envío de consultas estará disponible próximamente.'}</p></div></div>`;
   if (!$('detail').open) $('detail').showModal();
 }
 document.addEventListener('click', event => {
@@ -151,7 +151,7 @@ $('open-cart').addEventListener('click', () => $('cart').showModal());
 $('checkout').addEventListener('click', () => {
   if (!canContact() || !Object.keys(cart).length) return;
   const entries = PRODUCTS.filter(p => cart[p.id]);
-  const lines = entries.map(p => `• ${cart[p.id]} × ${p.name}: ${money(p.price*cart[p.id])}`);
+  const lines = entries.map(p => `• ${cart[p.id]} × ${p.name}${p.reference?' ['+p.reference+(p.variant?' · '+p.variant:'')+']':''}: ${money(p.price*cart[p.id])}`);
   const total = entries.reduce((sum,p) => sum+p.price*cart[p.id], 0);
   openWhatsApp(`Hola, Hipercell. Me interesa este pedido:\n\n${lines.join('\n')}\n\nTotal estimado: ${money(total)} ${displayCurrency()}\nQuedo pendiente de confirmar disponibilidad, pago y entrega.`,entries.map(p=>({id:Number(p.id),cantidad:cart[p.id]})));
 });
