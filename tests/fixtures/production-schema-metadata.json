@@ -1,0 +1,279 @@
+{
+  "rls": [
+    {
+      "tabla": "catalogo_categorias",
+      "habilitada": true
+    },
+    {
+      "tabla": "catalogo_negocios",
+      "habilitada": true
+    },
+    {
+      "tabla": "catalogo_productos",
+      "habilitada": true
+    },
+    {
+      "tabla": "catalogo_usuarios_negocio",
+      "habilitada": true
+    }
+  ],
+  "columnas": [
+    {
+      "tipo": "bigint",
+      "tabla": "catalogo_categorias",
+      "columna": "id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "uuid",
+      "tabla": "catalogo_categorias",
+      "columna": "negocio_id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_categorias",
+      "columna": "nombre",
+      "obligatoria": true
+    },
+    {
+      "tipo": "boolean",
+      "tabla": "catalogo_categorias",
+      "columna": "activo",
+      "obligatoria": false
+    },
+    {
+      "tipo": "uuid",
+      "tabla": "catalogo_negocios",
+      "columna": "id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_negocios",
+      "columna": "nombre",
+      "obligatoria": true
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_negocios",
+      "columna": "descripcion",
+      "obligatoria": false
+    },
+    {
+      "tipo": "jsonb",
+      "tabla": "catalogo_negocios",
+      "columna": "monedas",
+      "obligatoria": false
+    },
+    {
+      "tipo": "bigint",
+      "tabla": "catalogo_productos",
+      "columna": "id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "uuid",
+      "tabla": "catalogo_productos",
+      "columna": "negocio_id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "bigint",
+      "tabla": "catalogo_productos",
+      "columna": "categoria_id",
+      "obligatoria": false
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_productos",
+      "columna": "nombre",
+      "obligatoria": true
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_productos",
+      "columna": "descripcion",
+      "obligatoria": false
+    },
+    {
+      "tipo": "numeric(12,2)",
+      "tabla": "catalogo_productos",
+      "columna": "precio",
+      "obligatoria": false
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_productos",
+      "columna": "imagen_url",
+      "obligatoria": false
+    },
+    {
+      "tipo": "boolean",
+      "tabla": "catalogo_productos",
+      "columna": "destacado",
+      "obligatoria": false
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_productos",
+      "columna": "estado",
+      "obligatoria": false
+    },
+    {
+      "tipo": "boolean",
+      "tabla": "catalogo_productos",
+      "columna": "activo",
+      "obligatoria": false
+    },
+    {
+      "tipo": "integer",
+      "tabla": "catalogo_productos",
+      "columna": "stock",
+      "obligatoria": false
+    },
+    {
+      "tipo": "jsonb",
+      "tabla": "catalogo_productos",
+      "columna": "imagenes_url",
+      "obligatoria": false
+    },
+    {
+      "tipo": "timestamp with time zone",
+      "tabla": "catalogo_productos",
+      "columna": "hipercell_eliminado_en",
+      "obligatoria": false
+    },
+    {
+      "tipo": "uuid",
+      "tabla": "catalogo_usuarios_negocio",
+      "columna": "user_id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "uuid",
+      "tabla": "catalogo_usuarios_negocio",
+      "columna": "negocio_id",
+      "obligatoria": true
+    },
+    {
+      "tipo": "text",
+      "tabla": "catalogo_usuarios_negocio",
+      "columna": "rol",
+      "obligatoria": false
+    }
+  ],
+  "revision": "Hipercell · estructura · 2026-12-08",
+  "politicas": [
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_categorias",
+      "nombre": "cat_owner_gestiona_categorias",
+      "operacion": "ALL"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_categorias",
+      "nombre": "cat_public_lee_categorias",
+      "operacion": "SELECT"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_negocios",
+      "nombre": "cat_owner_edita_negocio",
+      "operacion": "UPDATE"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_negocios",
+      "nombre": "cat_public_lee_negocios",
+      "operacion": "SELECT"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_productos",
+      "nombre": "cat_owner_gestiona_productos",
+      "operacion": "ALL"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_productos",
+      "nombre": "cat_public_lee_productos",
+      "operacion": "SELECT"
+    },
+    {
+      "roles": [
+        "public"
+      ],
+      "tabla": "catalogo_usuarios_negocio",
+      "nombre": "cat_owner_ve_vinculo",
+      "operacion": "SELECT"
+    }
+  ],
+  "fotos_sql04": true,
+  "restricciones": [
+    {
+      "tabla": "catalogo_categorias",
+      "nombre": "catalogo_categorias_negocio_id_fkey",
+      "definicion": "FOREIGN KEY (negocio_id) REFERENCES catalogo_negocios(id) ON DELETE CASCADE"
+    },
+    {
+      "tabla": "catalogo_categorias",
+      "nombre": "catalogo_categorias_pkey",
+      "definicion": "PRIMARY KEY (id)"
+    },
+    {
+      "tabla": "catalogo_productos",
+      "nombre": "catalogo_productos_categoria_id_fkey",
+      "definicion": "FOREIGN KEY (categoria_id) REFERENCES catalogo_categorias(id) ON DELETE SET NULL"
+    },
+    {
+      "tabla": "catalogo_productos",
+      "nombre": "catalogo_productos_negocio_id_fkey",
+      "definicion": "FOREIGN KEY (negocio_id) REFERENCES catalogo_negocios(id) ON DELETE CASCADE"
+    },
+    {
+      "tabla": "catalogo_productos",
+      "nombre": "catalogo_productos_pkey",
+      "definicion": "PRIMARY KEY (id)"
+    },
+    {
+      "tabla": "catalogo_productos",
+      "nombre": "hipercell_max_tres_fotos",
+      "definicion": "CHECK (((negocio_id <> '46a2d035-836b-472c-9f1f-adcde294a923'::uuid) OR hipercell_fotos_validas(imagenes_url, imagen_url)))"
+    },
+    {
+      "tabla": "catalogo_productos",
+      "nombre": "hipercell_papelera_oculta",
+      "definicion": "CHECK (((negocio_id <> '46a2d035-836b-472c-9f1f-adcde294a923'::uuid) OR (hipercell_eliminado_en IS NULL) OR (activo IS FALSE)))"
+    },
+    {
+      "tabla": "catalogo_usuarios_negocio",
+      "nombre": "catalogo_usuarios_negocio_negocio_id_fkey",
+      "definicion": "FOREIGN KEY (negocio_id) REFERENCES catalogo_negocios(id) ON DELETE CASCADE"
+    },
+    {
+      "tabla": "catalogo_usuarios_negocio",
+      "nombre": "catalogo_usuarios_negocio_pkey",
+      "definicion": "PRIMARY KEY (user_id)"
+    },
+    {
+      "tabla": "catalogo_usuarios_negocio",
+      "nombre": "catalogo_usuarios_negocio_user_id_fkey",
+      "definicion": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    }
+  ],
+  "sql09_instalado": false
+}

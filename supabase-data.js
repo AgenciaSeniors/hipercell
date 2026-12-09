@@ -54,10 +54,10 @@ window.HipercellCatalog = (() => {
       } catch(error) { if(error.name === 'AbortError') throw new Error('Supabase tardó demasiado en responder. Vuelve a intentarlo.'); throw error; }
       finally { clearTimeout(timer); }
     }
-    async function all(table, parameters) {
+    async function all(table, parameters, order='id.asc') {
       const result = [];
       for (let offset = 0; ; offset += 500) {
-        const page = await read(table, {...parameters, order:'id.asc', limit:500, offset});
+        const page = await read(table, {...parameters, order, limit:500, offset});
         result.push(...page);
         if (page.length < 500) return result;
       }
@@ -76,7 +76,17 @@ window.HipercellCatalog = (() => {
       all('catalogo_categorias',{select:'id,negocio_id,nombre,activo',negocio_id:'eq.'+config.businessId,activo:'eq.true'}),
       all('catalogo_productos',{select:'id,negocio_id,categoria_id,nombre,descripcion,precio,stock,estado,destacado,activo,imagen_url,imagenes_url',negocio_id:'eq.'+config.businessId,activo:'eq.true'})
     ]);
-    return {business, products:mapProducts(rows,categories,config.businessId),currency,whatsapp};
+    const products=mapProducts(rows,categories,config.businessId);
+    if(config.compatibilityEnabled){
+      if(config.businessId!=='46a2d035-836b-472c-9f1f-adcde294a923')throw new Error('Compatibilidades configuradas para otro negocio.');
+      const fichas=await all('rpc/hipercell_fichas_publicas',{},'producto_id.asc'),seen=new Set();
+      for(const f of fichas){
+        const id=String(f.producto_id);
+        if(!/^\d+$/.test(id)||seen.has(id)||typeof f.referencia!=='string'||f.referencia.length>80||typeof f.variante!=='string'||f.variante.length>160||!Array.isArray(f.modelos)||f.modelos.length>100||f.modelos.some(m=>typeof m!=='string'||!m.trim()||m.length>100))throw new Error('Ficha pública inválida.');
+        seen.add(id);const p=products.find(p=>p.id===id);if(p)Object.assign(p,{reference:f.referencia,variant:f.variante,compatibleModels:f.modelos});
+      }
+    }
+    return {business,products,currency,whatsapp};
   }
   const contact = (config, fetcher = fetch) => load(config, fetcher, true);
   return Object.freeze({load,contact,mapProducts,photoURL});
